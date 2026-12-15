@@ -1,6 +1,6 @@
 {
   "name": "spitballing",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Boundary-sampling idea generation — maps where the obvious answers live with a blind panel, then samples the high-value/non-obvious band and returns a measured 3–5. Creativity as methodical search, not a muse.",
   "author": {
     "name": "Aaron Alpar",
