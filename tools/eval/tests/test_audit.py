@@ -59,6 +59,13 @@ class TestAuditTranscript(unittest.TestCase):
         self.assertEqual(self._audit(lines)["status"], "incomplete")
         self.assertEqual(self._audit(full_run())["status"], "complete")
 
+    def test_prose_skill_run_without_kernel_is_complete(self):
+        lines = [l for l in full_run() if "tools.spitball" not in json.dumps(l)]
+        self.assertEqual(self._audit(lines)["status"], "incomplete")
+        lines.append(tool_use("Write", {"file_path": "/s/docs/spitball/t/candidates.jsonl",
+                                        "content": "{}"}))
+        self.assertEqual(self._audit(lines)["status"], "complete")
+
     def test_result_written_via_bash_heredoc_counts(self):
         lines = [l for l in full_run() if "Write" not in json.dumps(l)]
         lines.append(bash("cat > docs/spitball/t/result.md <<'EOF'\n# x\nEOF"))

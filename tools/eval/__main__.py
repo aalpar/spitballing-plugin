@@ -16,9 +16,13 @@ def _matched_inputs(run):
     manifest = dict(l.split(":", 1) for l in (run / "manifest.txt").read_text().splitlines() if ":" in l)
     manifest = {k.strip(): v.strip() for k, v in manifest.items()}
     variant = manifest["skill_variant"]
-    skill = (pathlib.Path(variant).read_text() if variant != "-" else
-             subprocess.run(["git", "show", f"{manifest['commit']}:skills/spitballing/SKILL.md"],
-                            capture_output=True, text=True, check=True).stdout)
+    if variant != "-":
+        skill = pathlib.Path(variant).read_text()
+    else:                               # SKILL.md moved under plugin/; older commits have it at the root
+        shows = (subprocess.run(["git", "show", f"{manifest['commit']}:{path}"],
+                                capture_output=True, text=True)
+                 for path in ("plugin/skills/spitballing/SKILL.md", "skills/spitballing/SKILL.md"))
+        skill = next(p for p in shows if p.returncode == 0).stdout
     request = json.loads((run / "brief.json").read_text())["request"]
     return request, converge_bullet(skill)
 

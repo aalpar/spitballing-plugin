@@ -1,8 +1,8 @@
 # Test and inspection entry points for the spitballing plugin.
 #
-# The kernel is imported as `tools.spitball`, which only resolves when the
-# plugin root is on the path -- so every target sets PYTHONPATH explicitly
-# rather than relying on cwd, as the skill does via ${CLAUDE_PLUGIN_ROOT}.
+# The plugin itself (plugin/) ships no code. The kernel in tools/spitball is
+# the reference `make check` audits runs against; it is imported as
+# `tools.spitball`, so every target sets PYTHONPATH to the repo root.
 
 PYTHON ?= python3
 ROOT   := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -59,16 +59,16 @@ eval: ## One headless run: make eval BRIEF= PROMPT=slash|natural|pressure [SKILL
 	$(PY) -m tools.eval audit "$$d"; \
 	for t in "$$d"/docs/spitball/*/; do [ -d "$$t" ] && $(PY) -m tools.eval validate "$$t"; done; true
 
-# plugin-eval: the evals/ case suite under `claude plugin eval`. One arm only:
-# the graders check skill process (panel, kernel calls, artifact shapes), which a
+# plugin-eval: the plugin/evals/ case suite under `claude plugin eval`. One arm only:
+# the graders check skill process (panel, cutoff and ranking, artifact shapes), which a
 # no-plugin baseline cannot satisfy. Billed: each run spends a 12-agent panel.
 CASE      ?=
 EVAL_RUNS ?=
 
 .PHONY: plugin-eval
-plugin-eval: ## evals/ suite via claude plugin eval: make plugin-eval [CASE=glob EVAL_RUNS=n MODEL=]
+plugin-eval: ## plugin/evals/ suite via claude plugin eval: make plugin-eval [CASE=glob EVAL_RUNS=n MODEL=]
 	@command -v claude >/dev/null || { echo "claude CLI not found" >&2; exit 1; }
-	@claude plugin eval . --ablation none --allow-tools Write,Edit,Bash --model "$(MODEL)" \
+	@claude plugin eval plugin --ablation none --allow-tools Write,Edit --model "$(MODEL)" \
 	  $(if $(CASE),--case "$(CASE)") $(if $(EVAL_RUNS),--runs $(EVAL_RUNS))
 
 .PHONY: eval-summary

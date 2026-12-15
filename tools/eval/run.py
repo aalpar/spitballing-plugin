@@ -15,8 +15,10 @@ TIMEOUT_S = 3600
 
 
 def _stage(dest, skill_variant, desc_variant):
-    for part in (".claude-plugin", "skills", "tools"):
-        shutil.copytree(ROOT / part, dest / part,
+    # tools/ is staged for older SKILL.md variants that still call the kernel.
+    for src, part in ((ROOT / "plugin", ".claude-plugin"), (ROOT / "plugin", "skills"),
+                      (ROOT, "tools")):
+        shutil.copytree(src / part, dest / part,
                         ignore=shutil.ignore_patterns("__pycache__", "tests"))
     skill = dest / "skills" / "spitballing" / "SKILL.md"
     if skill_variant:

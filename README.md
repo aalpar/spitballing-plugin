@@ -1,7 +1,7 @@
 # Spitballing
 
 [![test](https://github.com/aalpar/spitballing-plugin/actions/workflows/test.yml/badge.svg)](https://github.com/aalpar/spitballing-plugin/actions/workflows/test.yml)
-[![version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Faalpar%2Fspitballing-plugin%2Fmaster%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version)](.claude-plugin/plugin.json)
+[![version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Faalpar%2Fspitballing-plugin%2Fmaster%2Fplugin%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version)](plugin/.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 A [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) plugin for
@@ -45,8 +45,6 @@ against an obvious-set control. The results table is not yet filled in.
 /plugin marketplace add aalpar/spitballing-plugin
 /plugin install spitballing@spitballing-marketplace
 ```
-
-Requires `python3` on `PATH` (stdlib only).
 
 ## Usage
 
@@ -93,15 +91,17 @@ eval case checks that such a request reaches spitballing, not brainstorming.
 
 ### Design
 
-- **Deterministic kernel, semantic judge.** The skill makes the judgments; a
-  Python kernel (`python -m tools.spitball obvious|rank|fringe-check`, JSON in,
-  JSON out) does every cutoff, filter, and ranking. Changing a threshold is a
-  diff, not prompt archaeology.
+- **Prose rules, reference kernel.** The plugin ships no code: the skill
+  states the cutoff, band filter, and ranking, and the conductor applies them.
+  A Python kernel in `tools/spitball` (stdlib only) is the reference that
+  `make check` audits each run's artifacts against.
 - **Membership tests, not re-polling.** Obviousness is decided against the
   frozen panel map. Polling a fresh panel would show it the candidate and bias
   the verdict.
 - **Contract tests** bind the skill text, the kernel, and the artifact formats,
-  so a change to one that breaks another fails `make test`.
+  so a change to one that breaks another fails `make test`. The plugin ships
+  no code because the plugin directory accepts scripts only from Verified
+  organizations.
 
 The [Socratic-method run](docs/spitball/socratic-method-demos/result.md) shows
 why the map stage matters: all 12 panelists produced questioning *techniques*
@@ -121,24 +121,25 @@ make install   # register this checkout as a marketplace; install or update the 
 | `make check RUN=docs/spitball/<topic>` | validate one run's artifacts |
 | `make inspect` / `make open` | build (and open) an inspector page per run, plotting every candidate on value × obviousness with the kernel's keep/cut verdict |
 | `make eval BRIEF=… PROMPT=…` | one headless skill run, archived to `eval/runs/` (spends a full 12-agent panel) |
-| `make plugin-eval [CASE=…]` | the `evals/` case suite under `claude plugin eval` (billed, a 12-agent panel per run) |
+| `make plugin-eval [CASE=…]` | the `plugin/evals/` case suite under `claude plugin eval` (billed, a 12-agent panel per run) |
 | `make help` | all targets |
 
 ### Layout
 
 ```
-skills/spitballing/   the skill: MAP / SAMPLE / CONVERGE procedure
-tools/spitball/       deterministic kernel: panel.py, band.py, fringe.py
+plugin/               the submitted plugin: manifest, skill, eval cases
+plugin/skills/        the skill: MAP / SAMPLE / CONVERGE procedure
+plugin/evals/         the eval scenarios as `claude plugin eval` cases
+tools/spitball/       reference kernel: panel.py, band.py, fringe.py
 tools/inspect/        run inspector pages
 tools/eval/, eval/    headless skill evals and their briefs/prompts
-evals/                the same scenarios as `claude plugin eval` cases
 docs/spitball/        complete runs
 docs/specs/           design docs
 docs/ablation/        retired ablation study
 attic/                retired ablation harness (needs numpy, scipy)
 ```
 
-### `evals/` cases
+### `plugin/evals/` cases
 
 - `panel-not-downgraded` fails on any `model` key in a panel Agent call, even
   one naming the session's own model: the skill wants panelists left on the

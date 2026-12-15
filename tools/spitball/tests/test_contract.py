@@ -1,115 +1,64 @@
 """Contract tests: SKILL.md <-> kernel <-> committed run artifacts.
 
 The unit tests cover the arithmetic. These cover the seams the arithmetic can't
-see: whether the commands SKILL.md tells a conductor to run actually run, and
-whether the artifact shapes SKILL.md tells a conductor to write are actually
-accepted by the kernel that consumes them.
+see: whether the rules SKILL.md states in prose match the kernel that audits
+runs, and whether the artifact shapes SKILL.md tells a conductor to write are
+actually accepted by that kernel.
 
 Every failure here is a bug the unit tests pass straight through, because each
 one lives in the gap between two files that are individually correct.
 """
-import fnmatch
 import json
-import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 
 from tools.eval.validate import validate_run
-from tools.spitball.band import Candidate, rank_band
+from tools.spitball.band import Candidate, _score, rank_band
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-SKILL_DIR = ROOT / "skills" / "spitballing"
+SKILL_DIR = ROOT / "plugin" / "skills" / "spitballing"
 RUNS = ROOT / "docs" / "spitball"
 
 
-class TestSkillInvocationsArePortable(unittest.TestCase):
-    """The plugin runs from the *user's* cwd, never from this repo root. The
-    harness substitutes ${CLAUDE_PLUGIN_ROOT} into skill text before the
-    conductor sees it; it is not exported to Bash."""
+class TestSkillShipsNoCode(unittest.TestCase):
+    """The directory refuses scripts, and allowed-tools beyond Read, Grep, Glob
+    and LS, from unverified organizations. The skill states the kernel's rules
+    in prose instead of running it; the kernel stays the reference that
+    `make check` audits runs against."""
 
-    PREFIX = 'PYTHONPATH="${CLAUDE_PLUGIN_ROOT}" python3 -m tools.spitball'
-    PAYLOADS = {
-        "obvious": {"panelists": [{"clusters": ["literal"]}]},
-        "rank": {"candidates": [{"text": "x", "value_score": 0.8,
-                                 "fringe_proximity": 0.7,
-                                 "nearest_obvious_cluster": None}]},
-        "fringe-check": {"predicates": ["HEAD"], "answers": [], "clusters": []},
-    }
+    READ_ONLY = {"Read", "Grep", "Glob", "LS"}
 
     def _texts(self):
-        """Skill bodies, frontmatter stripped: allowed-tools names the kernel
-        in a permission rule, not a command."""
-        return {p.name: re.sub(r"\A---\n.*?\n---\n", "", p.read_text(), flags=re.DOTALL)
-                for p in sorted(SKILL_DIR.glob("*.md"))}
+        return {p.name: p.read_text() for p in sorted(SKILL_DIR.glob("*.md"))}
 
-    def _cmds(self):
-        return sorted({c for t in self._texts().values() for c in re.findall(
-            r'PYTHONPATH="\$\{CLAUDE_PLUGIN_ROOT\}" python3 -m tools\.spitball (\S+)', t)})
-
-    def _run(self, cmd, plugin_root, cwd):
-        # Substitute the root textually, as the harness does, and let the shell
-        # parse the quoting. PYTHONPATH is stripped from the inherited env: an
-        # installed user has no reason to have the plugin root on it.
-        line = self.PREFIX.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin_root))
-        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        return subprocess.run(f"{line} {cmd}", shell=True,
-                              input=json.dumps(self.PAYLOADS[cmd]),
-                              capture_output=True, text=True, cwd=cwd, env=env)
-
-    def test_every_documented_command_runs_from_a_foreign_cwd(self):
-        cmds = self._cmds()
-        self.assertTrue(cmds, "no kernel invocations found in the skill")
-        with tempfile.TemporaryDirectory() as foreign_cwd:
-            for cmd in cmds:
-                with self.subTest(cmd=cmd):
-                    proc = self._run(cmd, ROOT, foreign_cwd)
-                    self.assertEqual(proc.returncode, 0, proc.stderr.strip())
-
-    def test_plugin_root_with_a_space_still_resolves(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                tempfile.TemporaryDirectory() as foreign_cwd:
-            spaced = pathlib.Path(tmp) / "plugin root"
-            shutil.copytree(ROOT / "tools", spaced / "tools",
-                            ignore=shutil.ignore_patterns("__pycache__"))
-            proc = self._run("obvious", spaced, foreign_cwd)
-            self.assertEqual(proc.returncode, 0, proc.stderr.strip())
-
-    def test_no_unprefixed_kernel_commands_remain(self):
+    def test_no_kernel_invocations(self):
         for name, text in self._texts().items():
-            for line in text.splitlines():
-                if "-m tools.spitball" in line:
-                    with self.subTest(file=name, line=line.strip()):
-                        self.assertIn(self.PREFIX, line)
+            with self.subTest(file=name):
+                self.assertNotRegex(text, r"python3? -m|tools\.spitball|CLAUDE_PLUGIN_ROOT")
 
-    def test_allowed_tools_rule_covers_every_kernel_command(self):
-        # Claude Code's Bash rule `*` matches any text, spaces included;
-        # fnmatch is the same glob. An allow rule does not match past an
-        # unlisted env assignment, so the rule must carry the PYTHONPATH= part.
+    def test_allowed_tools_is_read_only(self):
         front = re.match(r"\A---\n(.*?)\n---\n", (SKILL_DIR / "SKILL.md").read_text(),
                          re.DOTALL).group(1)
-        entries = [e.strip() for e in re.search(r"^allowed-tools:(.*)$", front,
-                                                re.MULTILINE).group(1).split(",")]
-        if "Bash" in entries:           # bare Bash pre-approves every command
-            return
-        rules = [e[len("Bash("):-1] for e in entries if e.startswith("Bash(")]
-        for cmd in self._cmds():
-            with self.subTest(cmd=cmd):
-                line = f"{self.PREFIX} {cmd}"
-                self.assertTrue(any(fnmatch.fnmatchcase(line, r) for r in rules),
-                                f"no allowed-tools Bash rule matches {line!r}")
+        m = re.search(r"^allowed-tools:(.*)$", front, re.MULTILINE)
+        if m:
+            entries = {e.strip() for e in m.group(1).split(",")}
+            self.assertLessEqual(entries, self.READ_ONLY)
 
-    def test_fringe_check_md_is_scanned(self):
-        self.assertIn("fringe-check", self._cmds())
+    def test_prose_ranking_weights_match_the_kernel(self):
+        m = re.search(r"([\d.]+) × fringe_proximity \+ ([\d.]+) ×\s+value_score",
+                      (SKILL_DIR / "SKILL.md").read_text())
+        self.assertIsNotNone(m, "no ranking formula in SKILL.md")
+        fringe_w, value_w = map(float, m.groups())
+        self.assertAlmostEqual(_score(Candidate("f", 0.0, 1.0)), fringe_w)
+        self.assertAlmostEqual(_score(Candidate("v", 1.0, 0.0)), value_w)
 
 
 class TestCandidateRecordContract(unittest.TestCase):
     """SKILL.md tells the conductor to write `obvious`/`in_band` into
-    candidates.jsonl, then to pipe *the same candidates* to `rank`."""
+    candidates.jsonl; `make check` feeds the same records to `rank`."""
 
     def _records(self):
         paths = sorted(RUNS.glob("*/candidates.jsonl"))
@@ -127,7 +76,7 @@ class TestCandidateRecordContract(unittest.TestCase):
                 )
                 self.assertEqual(
                     proc.returncode, 0,
-                    f"{path} cannot be fed to `rank` as SKILL.md instructs:\n"
+                    f"{path} cannot be fed to `rank`:\n"
                     f"{proc.stderr.strip()}")
 
     def test_committed_runs_pass_the_validator(self):

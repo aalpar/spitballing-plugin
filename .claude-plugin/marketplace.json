@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "spitballing",
-      "source": "./",
+      "source": "./plugin",
       "description": "Boundary-sampling idea generation — map the obvious set, sample the non-obvious band, return a measured 3–5."
     }
   ]

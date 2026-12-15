@@ -2,7 +2,6 @@
 name: spitballing
 description: 'Use when the user wants several creative options for a request (names, titles, concepts, angles, premises) and generic answers won''t do: "less obvious", "something original", "give me options for". Not for refining one idea into a design; that is brainstorming.'
 argument-hint: "[the request to generate options for]"
-allowed-tools: Read, Write, Edit, Bash
 ---
 
 # Spitballing: boundary sampling
@@ -57,7 +56,7 @@ and cut elsewhere (SAMPLE fan-out, fringe-check, fewer candidates).
 
 If the user explicitly says to skip the panel, the map is a guess and records
 itself as one: `"measured": false`, clusters with `label` and `member_ideas`
-only, no `obvious` call, and result.md says the obvious set is an estimate.
+only (no `panelist_count` or `frac`), and result.md says the obvious set is an estimate.
 
 Pool the answers and cluster them yourself: clustering needs every answer at
 once and no independence, so don't delegate it. Record, per cluster, the
@@ -69,15 +68,11 @@ for the same reason, not because they share a lexeme. If many clusters clear the
 into one cluster, you're too coarse: split. Too fine inflates the obvious set and
 over-rejects; too coarse starves the band.
 
-Apply the cutoff:
-
-```bash
-echo '{"panelists":[{"clusters":["literal","weather"]}, ...]}' \
-  | PYTHONPATH="${CLAUDE_PLUGIN_ROOT}" python3 -m tools.spitball obvious
-```
-
-Each entry lists the distinct cluster labels one panelist produced. The returned
-`obvious_clusters` are the positive set.
+Apply the cutoff: for each cluster, `panelist_count` is the number of distinct
+panelists with at least one answer in it (a panelist counts once per cluster,
+however many answers they put there) and `frac = panelist_count / N`. The
+clusters with `frac >= 0.25` (3 or more of 12) are `obvious_clusters`, the
+positive set, sorted by `frac` descending, then `label`.
 
 **Negative fringe (derive, don't guess).** The fringe is the structured
 complement of `fulfillment_criterion`:
@@ -95,7 +90,7 @@ landmark records the predicate it relaxes in `drops`, copied character for
 character from `predicates`, and how it was derived in `kind`: `leave-one-out`
 or `sense-swap`. The landmarks are a compass for SAMPLE, not a filter.
 
-**Write `docs/spitball/<topic-slug>/map.json`**, adding to each kernel cluster
+**Write `docs/spitball/<topic-slug>/map.json`**, adding to each obvious cluster
 the `member_ideas` you put in it. `measured` is `true` when the panel ran:
 
 ```json
@@ -141,17 +136,17 @@ Write every candidate to `docs/spitball/<topic-slug>/candidates.jsonl`, one
 record per line: `{text, value_score, fringe_proximity, nearest_obvious_cluster,
 violates, obvious, in_band}`, where `obvious = nearest_obvious_cluster is not
 null` and `in_band = value_score >= 0.6 and not obvious and not violates`, so the
-log shows what was cut and why. Pipe the same candidates to the kernel to filter and rank:
+log shows what was cut and why.
 
-```bash
-echo '{"candidates":[{"text":"Nimbus","value_score":0.8,
-  "fringe_proximity":0.7,"nearest_obvious_cluster":null,"violates":[]}, ...]}' \
-  | PYTHONPATH="${CLAUDE_PLUGIN_ROOT}" python3 -m tools.spitball rank --k 5
-```
+Rank the in-band candidates by `score = 0.6 × fringe_proximity + 0.4 ×
+value_score`, highest first (ties: earlier in candidates.jsonl first), and
+keep the top 5: `ranked`. Fringe leads; value
+is a lighter pull, so a clearly stronger fulfiller isn't leapfrogged for a little
+more surprise. Compute each score; don't eyeball the order.
 
 ## Output
 
-Write `docs/spitball/<topic-slug>/result.md`: the kernel's `ranked`, each with
+Write `docs/spitball/<topic-slug>/result.md`: `ranked`, each with its score and
 one line on why it fulfills and why it isn't obvious, then the map they were
 measured against.
 

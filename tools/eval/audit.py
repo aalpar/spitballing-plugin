@@ -43,7 +43,8 @@ def audit_transcript(path, output_kind=None):
     m = {"skill_invoked": False, "panel_spawns": 0,
          "panel_prompts_with_output_kind": 0, "panel_prompt_leaks": 0,
          "kernel_calls": {c: 0 for c in KERNEL_CMDS},
-         "brainstorming_invoked": False, "result_written": False}
+         "brainstorming_invoked": False, "candidates_written": False,
+         "result_written": False}
     for o in _top_level(path):
         for b in _tool_uses(o):
             name, inp = b.get("name"), b.get("input") or {}
@@ -65,8 +66,13 @@ def audit_transcript(path, output_kind=None):
                     m["kernel_calls"][cmd] += 1
                 m["result_written"] |= bool(_RESULT_REDIRECT.search(command))
             elif name in ("Write", "Edit"):
-                m["result_written"] |= str(inp.get("file_path", "")).endswith("/result.md")
-    complete = m["kernel_calls"]["rank"] > 0 and m.pop("result_written")
+                path = str(inp.get("file_path", ""))
+                m["result_written"] |= path.endswith("/result.md")
+                m["candidates_written"] |= path.endswith("/candidates.jsonl")
+    # Reached CONVERGE: a kernel `rank` call (skills before the prose rules) or
+    # a candidates.jsonl write (the prose skill ranks without the kernel).
+    converged = m["kernel_calls"]["rank"] > 0 or m.pop("candidates_written")
+    complete = converged and m.pop("result_written")
     m["status"] = "complete" if complete else "incomplete"
     return m
 
